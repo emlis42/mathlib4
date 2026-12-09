@@ -6,8 +6,10 @@ Authors: Emlis
 module
 
 public import Mathlib.Analysis.SpecialFunctions.Pow.Real
+public import Mathlib.Tactic.Inclusion.Extension.IntervalDyadicReal.Cos
 public import Mathlib.Tactic.Inclusion.Extension.IntervalDyadicReal.Exp
 public import Mathlib.Tactic.Inclusion.Extension.IntervalDyadicReal.Log
+public import Mathlib.Tactic.Inclusion.Extension.IntervalDyadicReal.Pi
 
 /-!
 # `Real.rpow` extension for tactic `dyadic_interval`
@@ -46,10 +48,6 @@ theorem log_mem_logPos {x : ℝ} {I : Interval Dyadic}
     obtain ⟨ub, hub, rfl⟩ : ∃ ub' : Dyadic, I.ub = ub' ∧ lowerLog ub' prec + step prec = ub := hub
     simpa [Dyadic.toReal] using (log_le_log hx₀ (hxu ub hub)).trans (lowerLog_spec ub prec).right
 
-/-- Reserved for an enclosure of `x ^ y` for `x < 0`. -/
-@[expose]
-def negRpow (_I _J : Interval Dyadic) (_prec : ℕ) : Interval Dyadic := .univ Dyadic
-
 /-- Computes an enclosure of `(0 : ℝ) ^ y` for `y ∈ J`. -/
 @[expose]
 def zeroRpow (J : Interval Dyadic) : Interval Dyadic :=
@@ -67,6 +65,21 @@ def posRpow (I J : Interval Dyadic) (prec : ℕ) : Interval Dyadic :=
     (match J.lb with | some (.ofOdd n p _) => (n.natAbs.log2 - p + 1).toNat | _ => 0)
     (match J.ub with | some (.ofOdd n p _) => (n.natAbs.log2 - p + 1).toNat | _ => 0)
   exp (logPos I wp |>.mul J) (prec + 1)
+
+/-- Computes an enclosure of `x ^ y` at precision `prec` for `x ∈ I` with `x < 0`.
+
+Note that the current implementation uses much more precision than necessary. -/
+@[expose]
+def negRpow (I J : Interval Dyadic) (prec : ℕ) : Interval Dyadic :=
+  -- TOOD: check whether `J` is a singleton integer interval to obtain a better result.
+  let K : Interval Dyadic := posRpow (.neg I) J (prec + 2)
+  let wp : ℕ := prec + 2 +
+    match K.ub with | some (.ofOdd n p _) => (n.natAbs.log2 - p + 1).toNat | _ => 0
+  -- TODO: get rid of `wp'` by shifting the interval `J`.
+  let wp' : ℕ := wp + max
+    (match J.lb with | some (.ofOdd n p _) => (n.natAbs.log2 - p + 1).toNat | _ => 0)
+    (match J.ub with | some (.ofOdd n p _) => (n.natAbs.log2 - p + 1).toNat | _ => 0)
+  .mul (posRpow (.neg I) J (prec + 2)) (cos (.mul J (pi wp')) wp)
 
 /-- Computes an enclosure of `x ^ y` for `x ∈ I` and `y ∈ J` with precision `prec`. -/
 @[expose]
@@ -86,10 +99,6 @@ def rpow (I J : Interval Dyadic) (prec : ℕ) : Interval Dyadic :=
       zeroRpow J |>.hull <| posRpow I J prec
     else
       posRpow I J prec
-
-theorem rpow_mem_negRpow {x y : ℝ} {I J : Interval Dyadic}
-    (_hx : x ∈ I) (_hx₀ : x < 0) (_hy : y ∈ J) (prec : ℕ) :
-    x ^ y ∈ negRpow I J prec := Interval.mem_map_univ Dyadic.toReal _
 
 theorem rpow_mem_zeroRpow {y : ℝ} {J : Interval Dyadic} (hy : y ∈ J) :
     0 ^ y ∈ zeroRpow J := by
@@ -124,6 +133,13 @@ theorem rpow_mem_posRpow {x y : ℝ} {I J : Interval Dyadic}
   rw [rpow_def_of_pos hx₀]
   exact exp_mem (mul_mem (log_mem_logPos hx hx₀ _) hy) _
 
+theorem rpow_mem_negRpow {x y : ℝ} {I J : Interval Dyadic}
+    (hx : x ∈ I) (hx₀ : x < 0) (hy : y ∈ J) (prec : ℕ) :
+    x ^ y ∈ negRpow I J prec := by
+  have hx₀' : 0 < -x := neg_pos.mpr hx₀
+  rw [rpow_def_of_neg hx₀, ← log_neg_eq_log, ← rpow_def_of_pos hx₀']
+  exact mul_mem (rpow_mem_posRpow (neg_mem hx) hx₀' hy _) <| cos_mem (mul_mem hy (pi_mem _)) _
+
 @[inclusion_op interval_dyadic_real]
 theorem rpow_mem {x y : ℝ} {I J : Interval Dyadic} (hx : x ∈ I) (hy : y ∈ J) (prec : ℕ) :
     x ^ y ∈ rpow I J prec := by
@@ -139,7 +155,7 @@ theorem rpow_mem {x y : ℝ} {I J : Interval Dyadic} (hx : x ∈ I) (hy : y ∈ 
     simp only [Dyadic.toReal_zero, WithTop.coe_zero, WithTop.coe_le_zero] at hx₀'
     rcases lt_trichotomy I.lb 0 with hIlb | hIlb | hIlb
     · simp only [hIlb, ↓reduceIte]
-      rcases eq_or_lt_of_le (by simpa) with rfl | hx₀
+      rcases eq_or_lt_of_le hx₀' with rfl | hx₀
       · exact Interval.hull_mem_right f <| rpow_mem_zeroRpow hy
       · exact Interval.hull_mem_left f <| rpow_mem_negRpow hx hx₀ hy prec
     · simp only [hIlb, lt_self_iff_false, ↓reduceIte]
@@ -154,7 +170,9 @@ theorem rpow_mem {x y : ℝ} {I J : Interval Dyadic} (hx : x ∈ I) (hy : y ∈ 
     rcases lt_trichotomy I.lb 0 with hIlb | hIlb | hIlb
     · simp only [hIlb, ↓reduceIte]
       rcases lt_trichotomy x 0 with hx₀ | rfl | hx₀
-      · exact Interval.hull_mem_left f <|
+      · replace hx : x ∈ I.inter (.Iic (0 : Dyadic)) :=
+          Interval.inter_mem f hx (mem_Iic_coe x 0 |>.mpr <| by simpa using hx₀.le)
+        exact Interval.hull_mem_left f <|
           Interval.hull_mem_left f <| rpow_mem_negRpow hx hx₀ hy prec
       · exact Interval.hull_mem_left f <| Interval.hull_mem_right f <| rpow_mem_zeroRpow hy
       · refine Interval.hull_mem_right f <| rpow_mem_posRpow ?_ (by simpa) hy prec

@@ -45,6 +45,9 @@ example : (2 : ℝ) ^ (0.5 : ℝ) ∈ Set.Icc 1.4142 1.4143 := by
 example : (2 : ℝ) ^ (0.3 : ℝ) ∈ Set.Ioo 1.2311444133 1.2311444134 := by
   dyadic_interval [prec := 60]
 
+example : (-2 : ℝ) ^ (3 : ℝ) ∈ Set.Ioo (-8.1) (-7.9) := by
+  dyadic_interval [prec := 10]
+
 example : ⌊(2 : ℝ) ^ (10.3 : ℝ)⌋ = 1260 := by
   rw [Int.floor_eq_iff]
   dyadic_interval [prec := 20]
